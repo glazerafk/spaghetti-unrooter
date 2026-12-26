@@ -4,39 +4,55 @@
     android:layout_height="wrap_content"
     android:baselineAligned="false"
     android:defaultFocusHighlightEnabled="false"
-    android:minHeight="68dp"
-    android:paddingLeft="@dimen/side"
-    android:paddingTop="10dp"
-    android:paddingRight="@dimen/side"
-    android:paddingBottom="10dp">
+    android:gravity="center_vertical"
+    android:minHeight="64dp"
+    android:paddingLeft="@dimen/row_pad"
+    android:paddingTop="8dp"
+    android:paddingRight="@dimen/row_pad"
+    android:paddingBottom="8dp">
 
     <ImageView
-        android:id="@+id/box"
-        android:layout_width="26dp"
-        android:layout_height="26dp"
-        android:layout_marginRight="20dp"
-        android:duplicateParentState="true"
-        android:src="@drawable/checkbox" />
+        android:id="@+id/icon"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginRight="16dp" />
 
-    <!-- 1dp down, so the 24sp name line is centred on the box. -->
     <LinearLayout
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="1dp"
         android:layout_weight="1"
-        android:duplicateParentState="true"
         android:orientation="vertical">
 
         <TextView
             android:id="@+id/name"
-            style="@style/RowName"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            android:layout_height="wrap_content"
+            android:textColor="@color/white"
+            android:textSize="18sp" />
 
         <TextView
             android:id="@+id/second"
-            style="@style/RowSecond"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            android:layout_height="wrap_content"
+            android:textColor="@color/soft"
+            android:textSize="15sp" />
     </LinearLayout>
+
+    <TextView
+        android:id="@+id/result"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="16dp"
+        android:textColor="@color/soft"
+        android:textSize="16sp"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/box"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_marginLeft="16dp"
+        android:duplicateParentState="true"
+        android:src="@drawable/check"
+        android:visibility="gone" />
 </LinearLayout>

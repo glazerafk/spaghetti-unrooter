@@ -1,11 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <bool name="wide">false</bool>
     <dimen name="side">24dp</dimen>
     <dimen name="bar_end">10dp</dimen>
     <dimen name="action_pad">14dp</dimen>
-    <dimen name="main_pad">24dp</dimen>
-    <dimen name="headline">28sp</dimen>
-    <dimen name="headline_line">34sp</dimen>
-    <dimen name="second_line">22sp</dimen>
+    <dimen name="headline">25sp</dimen>
+    <!-- With the list's own 12dp this lines rows up with "side". -->
+    <dimen name="row_pad">12dp</dimen>
 </resources>

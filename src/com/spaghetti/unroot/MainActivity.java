@@ -7,16 +7,18 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -29,7 +31,7 @@ import java.util.Map;
 import java.util.Set;
 
 public class MainActivity extends Activity {
-    private static final String NAME = "Spaghetti Unroot 2.2";
+    private static final String NAME = "Spaghetti Unroot 2.3";
     private static final String ORIGINAL = "https://github.com/RandomShitTest/DeRootify";
     private static final String LIST_APPS =
             "for u in $(ls /data/user); do pm list packages --user $u; done; true";
@@ -47,9 +49,8 @@ public class MainActivity extends Activity {
     private boolean uninstalling;
     private final StringBuilder report = new StringBuilder();
 
-    private TextView headline, body, headName, headSecond;
-    private View heads, headBox;
-    private StrandsView strands;
+    private TextView headline, body;
+    private ProgressBar progress;
     private LinearLayout list;
     private Button mainButton, rescan;
     private Popup popup;
@@ -119,7 +120,9 @@ public class MainActivity extends Activity {
         for (String[] app : Leftovers.APPS) {
             boolean visible = isInstalled(app[0]);
             if (visible || installed != null && installed.contains("package:" + app[0])) {
-                found.add(Trace.app(app[0], app[1], visible));
+                Trace t = Trace.app(app[0], app[1], visible);
+                t.icon = iconOf(app[0]);
+                found.add(t);
             }
         }
         return found;
@@ -139,6 +142,14 @@ public class MainActivity extends Activity {
             return true;
         } catch (PackageManager.NameNotFoundException e) {
             return false;
+        }
+    }
+
+    private Drawable iconOf(String app) {
+        try {
+            return getPackageManager().getApplicationIcon(app);
+        } catch (PackageManager.NameNotFoundException e) {
+            return getPackageManager().getDefaultActivityIcon();
         }
     }
 
@@ -262,11 +273,7 @@ public class MainActivity extends Activity {
         setContentView(R.layout.main);
         headline = findViewById(R.id.headline);
         body = findViewById(R.id.body);
-        strands = findViewById(R.id.strands);
-        heads = findViewById(R.id.heads);
-        headBox = findViewById(R.id.head_box);
-        headName = findViewById(R.id.head_name);
-        headSecond = findViewById(R.id.head_second);
+        progress = findViewById(R.id.progress);
         list = findViewById(R.id.list);
         mainButton = findViewById(R.id.main_button);
         rescan = findViewById(R.id.rescan);
@@ -283,12 +290,10 @@ public class MainActivity extends Activity {
 
     private void show() {
         list.removeAllViews();
-        heads.setVisibility(View.GONE);
         mainButton.setVisibility(View.GONE);
         rescan.setEnabled(!busy());
-        if (stage == Stage.SCANNING) strands.start(getColor(R.color.white));
-        else if (stage == Stage.CLEANING) strands.start(getColor(R.color.semolina));
-        else strands.stop();
+        boolean working = stage == Stage.SCANNING || stage == Stage.CLEANING;
+        progress.setVisibility(working ? View.VISIBLE : View.INVISIBLE);
 
         switch (stage) {
             case SCANNING:
@@ -322,7 +327,7 @@ public class MainActivity extends Activity {
                     + (fileScanFailed ? " Files couldn't be checked, rescan to try again." : ""));
         }
         showTraces(false);
-        mainButton.setBackgroundResource(R.drawable.main_yellow);
+        mainButton.setBackgroundResource(R.drawable.button_yellow);
         mainButton.setOnClickListener(v -> askThenClean());
         mainButton.setVisibility(View.VISIBLE);
         updateCount();
@@ -335,22 +340,30 @@ public class MainActivity extends Activity {
     }
 
     private void showTraces(boolean locked) {
-        heads("Name", "Where", true);
-        for (Trace t : traces) {
-            View row = addRow(t.name, t.where);
-            row.setActivated(t.ticked);
+        for (int i = 0; i < traces.size(); i++) {
+            Trace t = traces.get(i);
+            addGroup(i);
+            View row = addRow(t);
+            row.findViewById(R.id.box).setVisibility(View.VISIBLE);
+            markRow(row, t.ticked);
             row.setAccessibilityDelegate(new CheckBoxRole());
             if (locked) continue;
-            row.setBackgroundResource(R.drawable.pointer_fill);
-            row.setForeground(getDrawable(R.drawable.focus_light));
+            row.setBackgroundResource(R.drawable.hover);
+            row.setForeground(getDrawable(R.drawable.focus));
             row.setFocusable(true);
             row.setOnClickListener(v -> {
                 t.ticked = !t.ticked;
-                v.setActivated(t.ticked);
+                markRow(v, t.ticked);
                 v.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
                 updateCount();
             });
         }
+    }
+
+    /** What stays is dimmed a little, on top of the empty checkbox. */
+    private static void markRow(View row, boolean ticked) {
+        row.setActivated(ticked);
+        row.findViewById(R.id.icon).setAlpha(ticked ? 1f : 0.5f);
     }
 
     /** Lists what was looked for, so an empty result still says something. */
@@ -362,7 +375,7 @@ public class MainActivity extends Activity {
         } else {
             say("Root is on, nothing found", "None of the known leftovers are here. Reboot to turn root off.");
         }
-        heads("Checked", "Result", false);
+        addGroup("Checked");
         Map<String, Integer> folders = new LinkedHashMap<>();
         for (String path : knownPaths()) {
             folders.merge(path.substring(0, path.lastIndexOf('/')), 1, Integer::sum);
@@ -370,27 +383,27 @@ public class MainActivity extends Activity {
         for (Map.Entry<String, Integer> folder : folders.entrySet()) {
             String result = !rooted ? "Needs root" : fileScanFailed ? "Couldn't check"
                     : noneOf(folder.getValue(), "known name");
-            useWords(addRow(folder.getKey(), result), false);
+            addRow(getDrawable(R.drawable.folder), folder.getKey(), result);
         }
-        View apps = addRow("Installed apps", noneOf(Leftovers.APPS.length, "known root app"));
-        ((TextView) apps.findViewById(R.id.name)).setTypeface(Typeface.SANS_SERIF);
-        useWords(apps, false);
+        addRow(getDrawable(R.drawable.apps), "Installed apps", noneOf(Leftovers.APPS.length, "known root app"));
         if (rooted) showReboot();
     }
 
     private void showResults() {
         int left = 0;
         boolean rootLost = false;
-        heads("Name", "Result", false);
-        for (Trace t : traces) {
+        for (int i = 0; i < traces.size(); i++) {
+            Trace t = traces.get(i);
+            addGroup(i);
             boolean removed = t.result == Trace.Result.REMOVED;
             boolean failed = !removed && t.result != Trace.Result.KEPT;
             if (!removed) left++;
             if (t.path != null && t.result == Trace.Result.NOT_CHECKED) rootLost = true;
-            View row = addRow(t.name, t.result.label);
-            useWords(row, failed);
-            if (removed) ((TextView) row.findViewById(R.id.name)).setTextColor(getColor(R.color.soft));
-            if (failed) ((TextView) row.findViewById(R.id.second)).setTextColor(getColor(R.color.white));
+            TextView result = addRow(t).findViewById(R.id.result);
+            result.setText(t.result.label);
+            result.setVisibility(View.VISIBLE);
+            if (!removed) result.setTextColor(getColor(R.color.white));
+            if (failed) result.setTypeface(Typeface.DEFAULT_BOLD);
         }
         say(left == 0 ? "Done, everything on the list is gone" : "Done, " + things(left) + " left",
                 rootLost ? "Root stopped working, so some files couldn't be checked. Reboot to turn root off."
@@ -402,40 +415,34 @@ public class MainActivity extends Activity {
     private void showReboot() {
         mainButton.setText("Reboot");
         mainButton.setEnabled(true);
-        mainButton.setBackgroundResource(R.drawable.main_pale);
+        mainButton.setBackgroundResource(R.drawable.button_pale);
         mainButton.setOnClickListener(v -> reboot());
         mainButton.setVisibility(View.VISIBLE);
     }
 
-    private void heads(String first, String second, boolean boxes) {
-        headName.setText(first);
-        headSecond.setText(second);
-        headBox.setVisibility(boxes ? View.INVISIBLE : View.GONE);
-        heads.setVisibility(getResources().getBoolean(R.bool.wide) ? View.VISIBLE : View.GONE);
+    /** Puts "Files" or "Apps" above the first row of each kind. */
+    private void addGroup(int row) {
+        boolean app = traces.get(row).app != null;
+        if (row == 0 || app != (traces.get(row - 1).app != null)) addGroup(app ? "Apps" : "Files");
     }
 
-    /** Adds a row and the line under it. */
-    private View addRow(String name, String second) {
+    private void addGroup(String name) {
+        TextView group = (TextView) getLayoutInflater().inflate(R.layout.group, list, false);
+        group.setText(name);
+        list.addView(group);
+    }
+
+    private View addRow(Trace t) {
+        return addRow(t.app != null ? t.icon : getDrawable(R.drawable.file), t.name, t.where);
+    }
+
+    private View addRow(Drawable icon, String name, String second) {
         View row = getLayoutInflater().inflate(R.layout.row, list, false);
+        ((ImageView) row.findViewById(R.id.icon)).setImageDrawable(icon);
         ((TextView) row.findViewById(R.id.name)).setText(name);
         ((TextView) row.findViewById(R.id.second)).setText(second);
         list.addView(row);
-        View line = new View(this);
-        line.setBackgroundColor(getColor(R.color.hair));
-        int height = Math.max(1, Math.round(getResources().getDisplayMetrics().density));
-        list.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
         return row;
-    }
-
-    /** For rows without a checkbox, whose second column is words instead of a path. */
-    private void useWords(View row, boolean bold) {
-        row.findViewById(R.id.box).setVisibility(View.GONE);
-        TextView second = row.findViewById(R.id.second);
-        second.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.SANS_SERIF);
-        // The line height is stored as extra spacing for the old font, so set it again.
-        if (Build.VERSION.SDK_INT >= 28) {
-            second.setLineHeight(getResources().getDimensionPixelSize(R.dimen.second_line));
-        }
     }
 
     /** Makes a row read as a checkbox to screen readers. */

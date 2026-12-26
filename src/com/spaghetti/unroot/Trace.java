@@ -1,5 +1,7 @@
 package com.spaghetti.unroot;
 
+import android.graphics.drawable.Drawable;
+
 /** Something that can be removed: a file (path is set) or an app (app is its package name). */
 final class Trace {
     enum Result {
@@ -11,10 +13,12 @@ final class Trace {
     }
 
     final String app, path;
-    /** What the two columns show, and the full name for the log. */
+    /** What the row shows, and the full name for the log. */
     final String name, where, detail;
     /** Whether the package manager shows this app to us. False if only another user has it. */
     final boolean visible;
+    /** The app's own icon, kept because it can't be loaded once the app is gone. */
+    Drawable icon;
     boolean ticked = true;
     /** Null until a clean has finished. */
     Result result;
@@ -34,6 +38,6 @@ final class Trace {
     }
 
     static Trace app(String id, String name, boolean visible) {
-        return new Trace(id, null, name, name.equals(id) ? "app" : "app, " + id, visible);
+        return new Trace(id, null, name, name.equals(id) ? "App" : id, visible);
     }
 }

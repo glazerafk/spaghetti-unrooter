@@ -7,7 +7,7 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.TextView;
 
-/** A flat dialog with two buttons. Back or a tap outside cancels it. */
+/** A dialog with two buttons. Back or a tap outside cancels it. */
 final class Popup extends Dialog {
     private final Activity owner;
     private final Button left, right;
@@ -30,15 +30,13 @@ final class Popup extends Dialog {
 
     /** The right button deletes something, so it is yellow. */
     Popup rightDeletes(String label, Runnable action) {
-        right.setBackgroundResource(R.drawable.main_yellow);
+        right.setBackgroundResource(R.drawable.button_yellow);
         set(right, label, action);
         return this;
     }
 
     Popup rightCloses(String label) {
-        right.setBackgroundResource(R.drawable.popup_blue);
-        right.setTextColor(owner.getColor(R.color.white));
-        right.setForeground(owner.getDrawable(R.drawable.focus_white));
+        right.setBackgroundResource(R.drawable.button_pale);
         set(right, label, null);
         return this;
     }
@@ -51,11 +49,11 @@ final class Popup extends Dialog {
         });
     }
 
-    /** 520dp wide, or less if the app's window is small. */
+    /** 460dp wide, or less if the app's window is small. */
     void fit() {
         Configuration window = owner.getResources().getConfiguration();
         float density = owner.getResources().getDisplayMetrics().density;
-        int width = Math.min(520, window.screenWidthDp - 48);
+        int width = Math.min(460, window.screenWidthDp - 48);
         getWindow().setLayout(Math.round(width * density), ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 }

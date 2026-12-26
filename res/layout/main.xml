@@ -2,111 +2,65 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/box"
     android:orientation="vertical">
 
-    <LinearLayout
+    <include layout="@layout/title_bar" />
+
+    <TextView
+        android:id="@+id/headline"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/strip"
-        android:orientation="vertical">
+        android:layout_marginLeft="@dimen/side"
+        android:layout_marginTop="8dp"
+        android:layout_marginRight="@dimen/side"
+        android:fontFamily="sans-serif-medium"
+        android:textColor="@color/white"
+        android:textSize="@dimen/headline" />
 
-        <include layout="@layout/title_bar" />
-
-        <TextView
-            android:id="@+id/headline"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="@dimen/side"
-            android:layout_marginTop="4dp"
-            android:layout_marginRight="@dimen/side"
-            android:fontFamily="sans-serif-condensed"
-            android:gravity="left|center_vertical"
-            android:includeFontPadding="false"
-            android:lineHeight="@dimen/headline_line"
-            android:minHeight="@dimen/headline_line"
-            android:textColor="@color/white"
-            android:textSize="@dimen/headline"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/body"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginLeft="@dimen/side"
-            android:layout_marginTop="4dp"
-            android:layout_marginRight="@dimen/side"
-            android:layout_marginBottom="4dp"
-            android:fontFamily="sans-serif"
-            android:gravity="left|center_vertical"
-            android:includeFontPadding="false"
-            android:lineHeight="24sp"
-            android:minHeight="24sp"
-            android:textColor="@color/soft"
-            android:textSize="18sp" />
-
-        <com.spaghetti.unroot.StrandsView
-            android:id="@+id/strands"
-            android:layout_width="match_parent"
-            android:layout_height="20dp"
-            android:visibility="invisible" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/heads"
+    <TextView
+        android:id="@+id/body"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:visibility="gone">
+        android:layout_marginLeft="@dimen/side"
+        android:layout_marginTop="4dp"
+        android:layout_marginRight="@dimen/side"
+        android:textColor="@color/soft"
+        android:textSize="17sp" />
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="36dp"
-            android:gravity="center_vertical"
-            android:paddingLeft="@dimen/side"
-            android:paddingRight="@dimen/side">
-
-            <Space
-                android:id="@+id/head_box"
-                android:layout_width="26dp"
-                android:layout_height="1dp"
-                android:layout_marginRight="20dp" />
-
-            <TextView
-                android:id="@+id/head_name"
-                style="@style/Head"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginRight="16dp"
-                android:layout_weight="45" />
-
-            <TextView
-                android:id="@+id/head_second"
-                style="@style/Head"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="55" />
-        </LinearLayout>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="2dp"
-            android:background="@color/rule" />
-    </LinearLayout>
+    <ProgressBar
+        android:id="@+id/progress"
+        style="@android:style/Widget.Material.ProgressBar.Horizontal"
+        android:layout_width="match_parent"
+        android:layout_height="16dp"
+        android:layout_marginLeft="@dimen/side"
+        android:layout_marginRight="@dimen/side"
+        android:indeterminate="true"
+        android:visibility="invisible" />
 
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
+        android:clipToPadding="false"
         android:defaultFocusHighlightEnabled="false"
-        android:overScrollMode="never">
+        android:fadingEdgeLength="24dp"
+        android:requiresFadingEdge="vertical"
+        android:overScrollMode="never"
+        android:paddingLeft="12dp"
+        android:paddingRight="12dp">
 
         <LinearLayout
             android:id="@+id/list"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:orientation="vertical"
+            android:paddingBottom="16dp" />
     </ScrollView>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/line" />
 
     <include layout="@layout/bottom" />
 </LinearLayout>
