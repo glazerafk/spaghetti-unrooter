@@ -1,2 +1,4 @@
-# spaghetti-unrooter
-idk this is just a unrooter lol,made by a random guy
+# SPAGHETTI UNROOTER
+## QUEST 2 & 3 unrooter. not made by the SPAGHETTI ROOTER TEAM!!!
+
+discord https://discord.gg/swjunRjJA
