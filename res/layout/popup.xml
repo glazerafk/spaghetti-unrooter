@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/popup_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="28dp"
+        android:layout_marginTop="28dp"
+        android:layout_marginRight="28dp"
+        android:fontFamily="sans-serif-condensed"
+        android:textColor="@color/ink"
+        android:textSize="26sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/popup_body"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="28dp"
+        android:layout_marginTop="12dp"
+        android:layout_marginRight="28dp"
+        android:layout_marginBottom="28dp"
+        android:fontFamily="sans-serif"
+        android:lineHeight="26sp"
+        android:textColor="@color/ink"
+        android:textSize="18sp" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/pale_press" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="72dp"
+        android:baselineAligned="false">
+
+        <Button
+            android:id="@+id/popup_left"
+            style="@style/PopupButton"
+            android:background="@drawable/popup_pale" />
+
+        <Button
+            android:id="@+id/popup_right"
+            style="@style/PopupButton" />
+    </LinearLayout>
+</LinearLayout>

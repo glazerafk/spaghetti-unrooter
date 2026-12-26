@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="box">#1C4587</color>
+    <color name="strip">#153669</color>
+    <color name="white">#FFFFFF</color>
+    <color name="soft">#C5D5EE</color>
+    <color name="dim">#A3B9DC</color>
+    <!-- Only for things marked for deletion. -->
+    <color name="semolina">#F2CE73</color>
+    <color name="semolina_hover">#FFE6A6</color>
+    <color name="semolina_press">#D9B050</color>
+    <color name="pale">#DFE8F5</color>
+    <color name="pale_press">#B7C8E3</color>
+    <color name="ink">#0E2447</color>
+    <color name="ink_soft">#3B5279</color>
+    <color name="off">#2B5395</color>
+    <color name="rule">#7F9CCB</color>
+    <color name="hair">#3A619F</color>
+</resources>

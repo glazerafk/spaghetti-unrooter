@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="wide">true</bool>
+    <dimen name="side">32dp</dimen>
+    <dimen name="bar_end">12dp</dimen>
+    <dimen name="action_pad">20dp</dimen>
+    <dimen name="main_pad">28dp</dimen>
+    <dimen name="headline">32sp</dimen>
+    <dimen name="headline_line">38sp</dimen>
+</resources>

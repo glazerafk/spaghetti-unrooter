@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_pressed="true" android:state_activated="true" android:drawable="@drawable/box_on_ink" />
+    <item android:state_pressed="true" android:drawable="@drawable/box_off_ink" />
+    <item android:state_hovered="true" android:state_activated="true" android:drawable="@drawable/box_on_ink" />
+    <item android:state_hovered="true" android:drawable="@drawable/box_off_ink" />
+    <item android:state_activated="true" android:drawable="@drawable/box_on" />
+    <item android:drawable="@drawable/box_off" />
+</selector>

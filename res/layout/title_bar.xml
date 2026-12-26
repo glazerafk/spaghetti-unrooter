@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <TextView
+        style="@style/AppTitle"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:paddingLeft="@dimen/side" />
+
+    <!-- The start padding lines the first label up with the title. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:paddingLeft="@dimen/bar_end">
+
+        <Button android:id="@+id/rescan" style="@style/Action" android:text="Rescan" />
+        <Button android:id="@+id/copy_log" style="@style/Action" android:text="Copy log" />
+        <Button android:id="@+id/about" style="@style/Action" android:text="About" />
+    </LinearLayout>
+</LinearLayout>

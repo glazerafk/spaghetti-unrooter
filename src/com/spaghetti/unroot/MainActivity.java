@@ -1,1025 +1,499 @@
-// Modified from DeRootify v1.2.0 by RandomShitTest
-// https://github.com/RandomShitTest/DeRootify - see LICENSE. Not for sale.
 package com.spaghetti.unroot;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
-import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
+import android.graphics.Typeface;
 import android.net.Uri;
-import android.text.SpannableString;
-import android.text.Spanned;
-import android.text.style.RelativeSizeSpan;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-
-import java.io.BufferedReader;
-import java.io.File;
-import java.io.InputStreamReader;
 import java.util.ArrayList;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public class MainActivity extends Activity {
+    private static final String NAME = "Spaghetti Unroot 2.2";
+    private static final String ORIGINAL = "https://github.com/RandomShitTest/DeRootify";
+    private static final String LIST_APPS =
+            "for u in $(ls /data/user); do pm list packages --user $u; done; true";
+    private static final int UNINSTALL = 1;
 
-    private static final int REQ_STORAGE = 1001;
-    private static final int STEP_DELAY_MS = 650;
+    private enum Stage { SCANNING, SCANNED, CLEANING, CLEANED }
 
-    private TextView rootStatus, statusLine, log, footer, toggleDetails, buildInfo;
-    private TextView btnDiagnose, btnCopyLog;
-    private TextView txtChangeHeadset, txtChangeTool;
-    private ProgressBar progress;
-    private Button btnClean, btnRecheck, btnSecondary, btnRemoveSelf, btnTryWithoutRoot, btnNukeTmp;
-    private Button btnConfirmHeadset, btnConfirmTool;
-    private LinearLayout setupGroup, progressGroup, headsetGroup, toolGroup;
-    private LinearLayout cellQuest2, cellQuest3, cellQuest3s, cellQuestPro;
-    private Handler mainHandler = new Handler(Looper.getMainLooper());
-    private StringBuilder logBuf = new StringBuilder();
-    private boolean isRooted = false;
-    private boolean running = false;
-    private boolean hasRunOnce = false;
-    private boolean detailsShown = false;
-    private boolean forcedNoRoot = false;
-    private String selectedHeadset = null;
-    private String selectedTool = null;
-    private String pendingHeadset = null;
-    private String pendingTool = null;
-    // Tap-7-times-on-the-logo unlock for the last-resort "wipe all of tmp" tool.
-    private int logoTapCount = 0;
-    private long lastLogoTapAt = 0;
-    private static final long LOGO_TAP_WINDOW_MS = 3000;
+    private final RootShell shell = new RootShell();
+    private Stage stage = Stage.SCANNING;
+    private boolean rooted;
+    /** Root was there, but the command that looks for files failed. */
+    private boolean fileScanFailed;
+    private List<Trace> traces = new ArrayList<>();
+    private final List<String> uninstallQueue = new ArrayList<>();
+    private boolean uninstalling;
+    private final StringBuilder report = new StringBuilder();
 
-    private void onLogoTappedForNukeUnlock() {
-        long now = System.currentTimeMillis();
-        if (now - lastLogoTapAt > LOGO_TAP_WINDOW_MS) logoTapCount = 0;
-        lastLogoTapAt = now;
-        logoTapCount++;
-        if (logoTapCount >= 7) {
-            logoTapCount = 0;
-            if (btnNukeTmp.getVisibility() != View.VISIBLE) {
-                btnNukeTmp.setVisibility(View.VISIBLE);
-                Toast.makeText(this, "Last-resort tool unlocked", Toast.LENGTH_SHORT).show();
-            }
-        }
-    }
-
-    private void showNukeWarning1() {
-        new AlertDialog.Builder(this)
-                .setTitle("Warning 1 of 3")
-                .setMessage("This will permanently delete EVERYTHING inside /data/local/tmp, "
-                        + "not just the files this app knows about. Anything else stored "
-                        + "there, including files other apps or the system may be using, "
-                        + "will be erased too.")
-                .setPositiveButton("Continue", (d, w) -> showNukeWarning2())
-                .setNegativeButton("Cancel", null)
-                .setCancelable(false)
-                .show();
-    }
-
-    private void showNukeWarning2() {
-        new AlertDialog.Builder(this)
-                .setTitle("Warning 2 of 3")
-                .setMessage("This is NOT recommended for normal use. Only use this if "
-                        + "the regular cleanup failed and you have no other way to "
-                        + "clear out leftover root-tool files. The authors are not responsible "
-                        + "for any damage to your headset, data loss, or instability that "
-                        + "results from using this.")
-                .setPositiveButton("Continue", (d, w) -> showNukeWarning3())
-                .setNegativeButton("Cancel", null)
-                .setCancelable(false)
-                .show();
-    }
-
-    private void showNukeWarning3() {
-        new AlertDialog.Builder(this)
-                .setTitle("Warning 3 of 3 - Final confirmation")
-                .setMessage("Last chance: tapping \"Delete everything in tmp\" below will wipe "
-                        + "the entire /data/local/tmp directory right now. This cannot be "
-                        + "undone. This is a last resort only. Proceed?")
-                .setPositiveButton("Delete everything in tmp", (d, w) -> wipeTmpCompletely())
-                .setNegativeButton("Cancel", null)
-                .setCancelable(false)
-                .show();
-    }
-
-    private void wipeTmpCompletely() {
-        Toast.makeText(this, "Wiping /data/local/tmp...", Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            boolean ok = tryRunAsRoot("find /data/local/tmp -mindepth 1 -exec rm -rf {} +");
-            mainHandler.post(() -> Toast.makeText(this,
-                    ok ? "/data/local/tmp has been wiped" : "Wipe failed - superuser denied or unavailable",
-                    Toast.LENGTH_LONG).show());
-        }).start();
-    }
-
-    // Root managers that have their own "grant superuser to this app" screen.
-    private static final String[] ROOT_MANAGER_APPS = {
-        "com.sukisu.nova",
-        "com.sukisu.ultra",
-        "com.resukisu.resukisu",
-        "com.topjohnwu.magisk",
-        "com.singularity.magisk",
-        "io.github.vvb2060.magisk",
-        "eu.chainfire.supersu",
-        "com.noshufou.android.su",
-        "com.koushikdutta.superuser",
-        "com.thirdparty.superuser",
-        "com.kingouser.com",
-        "com.kingroot.kinguser",
-        "com.kingo.root",
-        "me.weishu.kernelsu",
-        "com.rifsxd.ksunext",
-        "me.bmax.apatch",
-        "org.matrix.vector.manager",
-        "org.lsposed.manager",
-        "com.zachspong.temprootremovejb",
-        "com.ramdroid.appquarantine",
-        "com.ramdroid.appquarantinepro",
-        "com.koushikdutta.rommanager",
-        "com.koushikdutta.rommanager.license",
-        "com.dimonvideo.luckypatcher",
-        "com.chelpus.lackypatch",
-        "com.formyhm.hideroot"
-    };
-
-    // Known root-exploit apps (not managers) - each gets a package to uninstall and,
-    // where known, an "open" shortcut in the status screen.
-    private static final String[] EXPLOIT_PKGS = { "tir.am.isu", "com.raspsu.app", "com.lumi.singularity" };
-    private static final String[] EXPLOIT_LABELS = { "Tiramisu", "RASPSU", "Singularity" };
-
-    private static final String OTHER_TOOL = "Other / not sure";
-    private static final String[] TOOL_LABELS = { "Tiramisu", "RASPSU", "Singularity", OTHER_TOOL };
-
-    // Everything deroot should offer to uninstall, including the exploit apps themselves.
-    private static final String[] KNOWN_ROOT_PKGS;
-    static {
-        KNOWN_ROOT_PKGS = new String[ROOT_MANAGER_APPS.length + EXPLOIT_PKGS.length];
-        System.arraycopy(ROOT_MANAGER_APPS, 0, KNOWN_ROOT_PKGS, 0, ROOT_MANAGER_APPS.length);
-        System.arraycopy(EXPLOIT_PKGS, 0, KNOWN_ROOT_PKGS, ROOT_MANAGER_APPS.length, EXPLOIT_PKGS.length);
-    }
-
-    private static final String[] TMP_LEFTOVERS = {
-        "/data/local/tmp/tiramisu",
-        "/data/local/tmp/.tiramisu",
-        "/data/local/tmp/.tcmd",
-        "/data/local/tmp/run-out.txt",
-        "/data/local/tmp/tiramisu-q2",
-        "/data/local/tmp/mochi",
-        "/data/local/tmp/mochi.log",
-        "/data/local/tmp/q2.log",
-        "/data/local/tmp/q2root.log",
-        "/data/local/tmp/frida-server",
-        "/data/local/tmp/.raspsu",
-        "/data/local/tmp/.rh",
-        "/data/local/tmp/fugu",
-        "/data/local/tmp/dfpoison",
-        "/data/local/tmp/e2e.dex",
-        "/data/local/tmp/magisk.apk",
-        "/data/local/tmp/singularity_magisk.sh",
-        "/data/local/tmp/singularity_usb_switches",
-        "/data/local/tmp/singularity_usb_pause",
-        "/data/local/tmp/kugel_q2",
-        "/data/local/tmp/kugel.log",
-        "/data/local/tmp/payload_chain.sh",
-        "/data/local/tmp/payload_chain.log",
-        "/data/local/tmp/stager.log",
-        "/data/local/tmp/stager.err",
-        "/data/local/tmp/rdbg_cred.ko",
-        "/data/local/tmp/uv.ko",
-        "/data/local/tmp/flip.ko",
-        "/data/local/tmp/cfg_patched.bin",
-        "/data/local/tmp/out_inject.spec",
-        "/data/local/tmp/out_libas.spec",
-        "/data/local/tmp/out_cfg.spec",
-        "/data/local/tmp/out_cfg_pe.spec",
-        "/data/local/tmp/hide_mc2.pid",
-        "/data/local/tmp/hide_mc2.log",
-        "/data/local/tmp/empty_mc2.so",
-        "/data/local/tmp/meta-horizonos.glb",
-        "/data/local/tmp/StartupSoundOverlay.apk",
-        "/data/local/tmp/gamepad_toggle.sh",
-        "/data/local/tmp/gamepad-cache-patched.txt",
-        "/data/local/tmp/persistent_port.sh",
-        "/data/local/tmp/remove_modules.sh",
-        "/data/local/tmp/soft_reboot.sh",
-        "/data/local/tmp/disable_ota.sh",
-        "/data/local/tmp/bootanimation.sh",
-        "/data/adb/sound_overlay"
-    };
-
-    // Fallback su binary locations, tried if the bare "su" command isn't resolvable
-    // via this app process's PATH (some root managers don't put it on PATH for apps).
-    private static final String[] SU_PATHS = {
-        "su",
-        "/system/bin/su",
-        "/system/xbin/su",
-        "/sbin/su",
-        "/su/bin/su",
-        "/vendor/bin/su",
-        "/data/adb/ksu/bin/su",
-        "/debug_ramdisk/su"
-    };
-
-    private static final String ORIGINAL_REPO = "RandomShitTest/DeRootify";
-    private static final String MY_REPO = "glazerafk/spaghetti-unrooter";
-    private static final String BUILD_BRANCH = "Modified build";
-    private static final String BUILD_TAG = "v1.0";
+    private TextView headline, body, headName, headSecond;
+    private View heads, headBox;
+    private StrandsView strands;
+    private LinearLayout list;
+    private Button mainButton, rescan;
+    private Popup popup;
 
     @Override
-    protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
-
-        rootStatus = (TextView) findViewById(R.id.rootStatus);
-        statusLine = (TextView) findViewById(R.id.statusLine);
-        log = (TextView) findViewById(R.id.log);
-        footer = (TextView) findViewById(R.id.footer);
-        progress = (ProgressBar) findViewById(R.id.progress);
-        btnClean = (Button) findViewById(R.id.btnClean);
-        btnRecheck = (Button) findViewById(R.id.btnRecheck);
-        btnSecondary = (Button) findViewById(R.id.btnSecondary);
-        btnRemoveSelf = (Button) findViewById(R.id.btnRemoveSelf);
-        btnNukeTmp = (Button) findViewById(R.id.btnNukeTmp);
-        btnTryWithoutRoot = (Button) findViewById(R.id.btnTryWithoutRoot);
-        btnConfirmHeadset = (Button) findViewById(R.id.btnConfirmHeadset);
-        btnConfirmTool = (Button) findViewById(R.id.btnConfirmTool);
-        cellQuest2 = (LinearLayout) findViewById(R.id.cellQuest2);
-        cellQuest3 = (LinearLayout) findViewById(R.id.cellQuest3);
-        cellQuest3s = (LinearLayout) findViewById(R.id.cellQuest3s);
-        cellQuestPro = (LinearLayout) findViewById(R.id.cellQuestPro);
-        setupGroup = (LinearLayout) findViewById(R.id.setupGroup);
-        progressGroup = (LinearLayout) findViewById(R.id.progressGroup);
-        headsetGroup = (LinearLayout) findViewById(R.id.headsetGroup);
-        toolGroup = (LinearLayout) findViewById(R.id.toolGroup);
-        toggleDetails = (TextView) findViewById(R.id.toggleDetails);
-        buildInfo = (TextView) findViewById(R.id.buildInfo);
-        buildInfo.setText(BUILD_TAG + "  \u00b7  based on DeRootify v1.2.0 by RandomShitTest\ngithub.com/" + ORIGINAL_REPO);
-        buildInfo.setOnClickListener(v -> showAboutDialog());
-        btnDiagnose = (TextView) findViewById(R.id.btnDiagnose);
-        btnCopyLog = (TextView) findViewById(R.id.btnCopyLog);
-        btnDiagnose.setOnClickListener(v -> runDiagnose());
-        btnCopyLog.setOnClickListener(v -> copyLogToClipboard());
-        txtChangeHeadset = (TextView) findViewById(R.id.txtChangeHeadset);
-        txtChangeTool = (TextView) findViewById(R.id.txtChangeTool);
-        txtChangeHeadset.setOnClickListener(v -> {
-            if (!running) reopenHeadsetPicker();
-        });
-        txtChangeTool.setOnClickListener(v -> {
-            if (!running) showToolPicker();
-        });
-
-        btnClean.setOnClickListener(v -> onDeRootNowClicked());
-        btnRecheck.setOnClickListener(v -> checkRoot());
-        btnRemoveSelf.setOnClickListener(v -> new Thread(() -> {
-            deleteDownloadedApk();
-            mainHandler.post(() -> requestUninstall(getPackageName()));
-        }).start());
-        btnTryWithoutRoot.setOnClickListener(v -> {
-            forcedNoRoot = true;
-            ensurePermissionThenClean();
-        });
-        btnNukeTmp.setOnClickListener(v -> showNukeWarning1());
-        cellQuest2.setOnClickListener(v -> { onHeadsetCellTapped("Quest 2"); });
-        cellQuest3.setOnClickListener(v -> { onHeadsetCellTapped("Quest 3"); });
-        cellQuest3s.setOnClickListener(v -> { onHeadsetCellTapped("Quest 3S"); });
-        cellQuestPro.setOnClickListener(v -> { onHeadsetCellTapped("Quest Pro"); });
-        btnConfirmHeadset.setOnClickListener(v -> onHeadsetConfirmed());
-        btnConfirmTool.setOnClickListener(v -> onToolConfirmed());
-        findViewById(R.id.imgLogo).setOnClickListener(v -> { onLogoTappedForNukeUnlock(); });
-        toggleDetails.setOnClickListener(v -> {
-            detailsShown = !detailsShown;
-            log.setVisibility(detailsShown ? View.VISIBLE : View.GONE);
-            toggleDetails.setText(detailsShown ? "Hide details \u25B4" : "Show details \u25BE");
-        });
-
-        startOnboarding();
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        buildScreen();
+        scan();
     }
 
-    /** Tries to auto-detect the headset model; falls back to asking the user. */
-    private String detectHeadset() {
-        String device = Build.DEVICE;
-        if (device == null) return null;
-        switch (device.toLowerCase()) {
-            case "hollywood": return "Quest 2";
-            case "eureka": return "Quest 3";
-            case "panther": return "Quest 3S";
-            case "seacliff": return "Quest Pro";
-            default: return null;
-        }
+    /** The layouts depend on the window width, so a resize builds them again from the same state. */
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        buildScreen();
+        show();
+        if (popup != null && popup.isShowing()) popup.fit();
     }
 
-    private void startOnboarding() {
-        String detected = detectHeadset();
-        headsetGroup.setVisibility(View.VISIBLE);
-        btnConfirmTool.setVisibility(View.GONE);
-        txtChangeHeadset.setVisibility(View.GONE);
-        rootStatus.setText("Select your headset");
-        pendingHeadset = detected;
-        highlightHeadsetCell(detected);
-        updateConfirmHeadsetText();
+    @Override
+    protected void onDestroy() {
+        if (popup != null) popup.dismiss();
+        super.onDestroy();
     }
 
-    /** Hides everything that only makes sense once a cleanup run has actually happened,
-     *  so going back to pick a different headset/tool doesn't leave it dangling on screen. */
-    private void hideRunArtifacts() {
-        progressGroup.setVisibility(View.GONE);
-        toggleDetails.setVisibility(View.GONE);
-        btnCopyLog.setVisibility(View.GONE);
-        log.setVisibility(View.GONE);
-        detailsShown = false;
-        toggleDetails.setText("Show details \u25BE");
-        btnRemoveSelf.setVisibility(View.GONE);
-        footer.setText("");
-    }
+    // ---- Work ----
 
-    private void reopenHeadsetPicker() {
-        toolGroup.setVisibility(View.GONE);
-        btnConfirmTool.setVisibility(View.GONE);
-        txtChangeTool.setVisibility(View.GONE);
-        setupGroup.setVisibility(View.GONE);
-        btnClean.setVisibility(View.GONE);
-        txtChangeHeadset.setVisibility(View.GONE);
-        hideRunArtifacts();
-        pendingHeadset = selectedHeadset;
-        headsetGroup.setVisibility(View.VISIBLE);
-        rootStatus.setText("Select your headset");
-        rootStatus.setTextColor(0xFFFFFFFF);
-        highlightHeadsetCell(pendingHeadset);
-        updateConfirmHeadsetText();
-    }
-
-    private void updateConfirmHeadsetText() {
-        setConfirmText(btnConfirmHeadset, pendingHeadset);
-    }
-
-    private void setConfirmText(Button btn, String selection) {
-        if (selection == null) {
-            btn.setText("Confirm");
-            btn.setEnabled(false);
-            btn.setBackgroundResource(R.drawable.card_outline_disabled);
-            btn.setTextColor(0xFF565656);
-            return;
-        }
-        String full = "Confirm\n[ " + selection + " ]";
-        SpannableString s = new SpannableString(full);
-        s.setSpan(new RelativeSizeSpan(0.6f), full.indexOf('\n') + 1, full.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        btn.setText(s);
-        btn.setEnabled(true);
-        btn.setBackgroundResource(R.drawable.card_ghost_confirm);
-        btn.setTextColor(0xFFFFFFFF);
-    }
-
-    private LinearLayout cellFor(String label) {
-        if (label == null) return null; // headset not recognized
-        switch (label) {
-            case "Quest 2": return cellQuest2;
-            case "Quest 3": return cellQuest3;
-            case "Quest 3S": return cellQuest3s;
-            case "Quest Pro": return cellQuestPro;
-            default: return null;
-        }
-    }
-
-    private void highlightHeadsetCell(String label) {
-        cellQuest2.setBackgroundResource(R.drawable.card_outline_gray);
-        cellQuest3.setBackgroundResource(R.drawable.card_outline_gray);
-        cellQuest3s.setBackgroundResource(R.drawable.card_outline_gray);
-        cellQuestPro.setBackgroundResource(R.drawable.card_outline_gray);
-        LinearLayout match = cellFor(label);
-        if (match != null) match.setBackgroundResource(R.drawable.card_outline_orange);
-    }
-
-    private void onHeadsetCellTapped(String label) {
-        pendingHeadset = label;
-        highlightHeadsetCell(label);
-        updateConfirmHeadsetText();
-    }
-
-    private void onHeadsetConfirmed() {
-        if (pendingHeadset == null) return;
-        selectedHeadset = pendingHeadset;
-        txtChangeHeadset.setText(selectedHeadset + " (change)");
-        txtChangeHeadset.setVisibility(View.VISIBLE);
-        headsetGroup.setVisibility(View.GONE);
-        showToolPicker();
-    }
-
-    private void showToolPicker() {
-        setupGroup.setVisibility(View.GONE);
-        btnClean.setVisibility(View.GONE);
-        txtChangeTool.setVisibility(View.GONE);
-        hideRunArtifacts();
-        if (toolGroup.getChildCount() == 0) buildToolCards();
-        rootStatus.setText("Select the tool\nyou used to root with");
-        rootStatus.setTextColor(0xFFFFFFFF);
-        pendingTool = selectedTool != null ? selectedTool : detectInstalledTool();
-        toolGroup.setVisibility(View.VISIBLE);
-        btnConfirmTool.setVisibility(View.VISIBLE);
-        highlightToolCard(pendingTool);
-        updateConfirmToolText();
-    }
-
-    /** Auto-selects whichever known exploit app is actually installed, so most people never
-     *  need to pick manually. Only used the first time through, not when changing tools. */
-    private String detectInstalledTool() {
-        PackageManager pm = getPackageManager();
-        for (int i = 0; i < EXPLOIT_PKGS.length; i++) {
-            if (pm.getLaunchIntentForPackage(EXPLOIT_PKGS[i]) != null) {
-                return EXPLOIT_LABELS[i];
-            }
-        }
-        return null;
-    }
-
-    private void updateConfirmToolText() {
-        setConfirmText(btnConfirmTool, pendingTool);
-    }
-
-    /** Builds one card per known root tool, 2 per row, so adding more later is just a data change. */
-    private void buildToolCards() {
-        toolGroup.removeAllViews();
-        LinearLayout row = null;
-        for (int i = 0; i < TOOL_LABELS.length; i++) {
-            if (i % 2 == 0) {
-                row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-                if (i > 0) rowLp.topMargin = dpToPx(10);
-                row.setLayoutParams(rowLp);
-                toolGroup.addView(row);
-            }
-            final String label = TOOL_LABELS[i];
-            TextView card = new TextView(this);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dpToPx(52), 1f);
-            if (i % 2 == 0) lp.setMarginEnd(dpToPx(5));
-            else lp.setMarginStart(dpToPx(5));
-            card.setLayoutParams(lp);
-            card.setGravity(android.view.Gravity.CENTER);
-            card.setBackgroundResource(R.drawable.card_outline_gray);
-            card.setTextColor(0xFFFFFFFF);
-            card.setTextSize(14);
-            card.setTypeface(null, android.graphics.Typeface.BOLD);
-            card.setTag(label);
-            card.setText(label);
-            card.setOnClickListener(v -> onToolCardTapped(label));
-            row.addView(card);
-        }
-    }
-
-    private void highlightToolCard(String label) {
-        for (int i = 0; i < toolGroup.getChildCount(); i++) {
-            LinearLayout row = (LinearLayout) toolGroup.getChildAt(i);
-            for (int j = 0; j < row.getChildCount(); j++) {
-                TextView card = (TextView) row.getChildAt(j);
-                boolean match = card.getTag() != null && card.getTag().equals(label);
-                card.setBackgroundResource(match ? R.drawable.card_outline_orange : R.drawable.card_outline_gray);
-            }
-        }
-    }
-
-    private void onToolCardTapped(String label) {
-        pendingTool = label;
-        highlightToolCard(label);
-        updateConfirmToolText();
-    }
-
-    private void onToolConfirmed() {
-        if (pendingTool == null) return;
-        selectedTool = pendingTool;
-        txtChangeTool.setText(selectedTool + " (change)");
-        txtChangeTool.setVisibility(View.VISIBLE);
-        toolGroup.setVisibility(View.GONE);
-        btnConfirmTool.setVisibility(View.GONE);
-        checkRoot();
-    }
-
-    private int dpToPx(int dp) {
-        return Math.round(dp * getResources().getDisplayMetrics().density);
-    }
-
-    private void showAboutDialog() {
-        String message = "Spaghetti Unroot\n\n"
-                + "Branch: " + BUILD_BRANCH + "\n"
-                + "Version: " + BUILD_TAG + "\n\n"
-                + "Open source cleanup tool for Tiramisu, RASPSU, and Singularity root"
-                + " leftovers on Meta Quest headsets.\n\n"
-                + "Modified from DeRootify v1.2.0 by RandomShitTest.\nOriginal: https://github.com/" + ORIGINAL_REPO + "\nFree software, not for sale.";
-        new AlertDialog.Builder(this)
-                .setTitle("About")
-                .setMessage(message)
-                .setPositiveButton("Open GitHub", (dialog, which) ->
-                        startActivity(new Intent(Intent.ACTION_VIEW,
-                                Uri.parse("https://github.com/" + MY_REPO))))
-                .setNegativeButton("Close", null)
-                .show();
-    }
-
-    private void copyLogToClipboard() {
-        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        cm.setPrimaryClip(ClipData.newPlainText("Spaghetti Unroot log", logBuf.toString()));
-        Toast.makeText(this, "Log copied to clipboard", Toast.LENGTH_SHORT).show();
-    }
-
-    /** Gathers device/root diagnostic info and copies it to the clipboard as one block,
-     *  the same information we'd otherwise ask someone to collect by hand for support. */
-    private void runDiagnose() {
-        Toast.makeText(this, "Running diagnostics...", Toast.LENGTH_SHORT).show();
+    private void scan() {
+        stage = Stage.SCANNING;
+        show();
         new Thread(() -> {
-            StringBuilder sb = new StringBuilder();
-            sb.append("Spaghetti Unroot diagnostic\n");
-            sb.append("Build: ").append(BUILD_BRANCH).append(" / ").append(BUILD_TAG).append("\n");
-            sb.append("Headset: ").append(selectedHeadset != null ? selectedHeadset : "not selected").append("\n");
-            sb.append("Tool: ").append(selectedTool != null ? selectedTool : "not selected").append("\n");
-            sb.append("Device: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
-                    .append(" (").append(Build.DEVICE).append(")\n");
-            sb.append("Android: ").append(Build.VERSION.RELEASE).append(" (SDK ").append(Build.VERSION.SDK_INT).append(")\n");
-
-            String idOutput = runAsRootCaptureOutput("id");
-            sb.append("su reachable: ").append(idOutput != null ? "yes" : "no").append("\n");
-            if (idOutput != null) sb.append("id: ").append(idOutput.trim()).append("\n");
-
-            String managerFound = "none detected";
-            PackageManager pm = getPackageManager();
-            for (String pkg : ROOT_MANAGER_APPS) {
-                try {
-                    ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
-                    managerFound = pm.getApplicationLabel(info).toString() + " (" + pkg + ")";
-                    break;
-                } catch (PackageManager.NameNotFoundException e) {
-                    // keep looking
-                }
-            }
-            sb.append("Root manager: ").append(managerFound).append("\n");
-
-            String exploitFound = "none detected";
-            for (int i = 0; i < EXPLOIT_PKGS.length; i++) {
-                if (pm.getLaunchIntentForPackage(EXPLOIT_PKGS[i]) != null) {
-                    exploitFound = EXPLOIT_LABELS[i] + " (" + EXPLOIT_PKGS[i] + ")";
-                    break;
-                }
-            }
-            sb.append("Exploit app installed: ").append(exploitFound).append("\n");
-
-            final String text = sb.toString();
-            mainHandler.post(() -> {
-                ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                cm.setPrimaryClip(ClipData.newPlainText("Spaghetti Unroot diagnostic", text));
-                Toast.makeText(this, "Diagnostic info copied to clipboard", Toast.LENGTH_LONG).show();
+            boolean root = shell.connect();
+            List<Trace> files = root ? findFiles() : new ArrayList<>();
+            List<Trace> found = new ArrayList<>();
+            if (files != null) found.addAll(files);
+            found.addAll(findApps(root));
+            onScreen(() -> {
+                rooted = root;
+                fileScanFailed = files == null;
+                traces = found;
+                stage = Stage.SCANNED;
+                note("Scan: root " + (root ? "active" : "not available") + ", " + found.size() + " found");
+                if (fileScanFailed) note("  Files couldn't be checked");
+                for (Trace t : found) note("  " + t.detail);
+                show();
             });
         }).start();
     }
 
-    private Intent exploitLaunchIntent() {
-        for (int i = 0; i < EXPLOIT_PKGS.length; i++) {
-            if (EXPLOIT_LABELS[i].equals(selectedTool)) {
-                return getPackageManager().getLaunchIntentForPackage(EXPLOIT_PKGS[i]);
-            }
-        }
-        return null;
-    }
-
-    private void checkRoot() {
-        if (running) return;
-        rootStatus.setText("Checking root status...");
-        rootStatus.setTextColor(0xFFFFFFFF);
-        setupGroup.setVisibility(View.GONE);
-        btnSecondary.setVisibility(View.GONE);
-        btnTryWithoutRoot.setVisibility(View.GONE);
-        new Thread(() -> {
-            boolean rooted = tryRunAsRoot("id");
-            String managerPkg = null;
-            String managerLabel = null;
-            if (!rooted) {
-                PackageManager pm = getPackageManager();
-                for (String pkg : ROOT_MANAGER_APPS) {
-                    try {
-                        ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
-                        managerPkg = pkg;
-                        managerLabel = pm.getApplicationLabel(info).toString();
-                        break;
-                    } catch (PackageManager.NameNotFoundException e) {
-                        // not installed, keep looking
-                    }
-                }
-            }
-            final String foundPkg = managerPkg;
-            final String foundLabel = managerLabel;
-
-            mainHandler.post(() -> {
-                isRooted = rooted;
-                if (isRooted) {
-                    rootStatus.setText("Root is active, ready to remove");
-                    rootStatus.setTextColor(0xFF66BB6A);
-                    setCleanVisible(true);
-                } else if (foundPkg != null) {
-                    // State C: a manager is installed, but hasn't granted this app superuser
-                    rootStatus.setText("Root app found, but this app has no root access.\nOpen " + foundLabel + " and grant Spaghetti Unroot superuser");
-                    rootStatus.setTextColor(0xFFDE7170);
-                    setupGroup.setVisibility(View.VISIBLE);
-                    final String launchPkg = foundPkg;
-                    Intent managerLaunch = getPackageManager().getLaunchIntentForPackage(launchPkg);
-                    setSecondaryAction("Open " + foundLabel, foundLabel + " has no launcher",
-                            managerLaunch, v -> {
-                                Intent launch = getPackageManager().getLaunchIntentForPackage(launchPkg);
-                                if (launch != null) startActivity(launch);
-                            });
-                    btnTryWithoutRoot.setVisibility(View.VISIBLE);
-                    setCleanVisible(true);
-                } else {
-                    // State D: nothing rooted, no manager found at all
-                    rootStatus.setText("No active root or root manager found.\nOld exploit files can only be checked while root is active.");
-                    rootStatus.setTextColor(0xFFE5A542);
-                    setupGroup.setVisibility(View.VISIBLE);
-                    if (exploitLaunchIntent() != null) {
-                        setSecondaryAction("Open " + selectedTool, "", exploitLaunchIntent(), v -> {
-                            Intent launch = exploitLaunchIntent();
-                            if (launch != null) startActivity(launch);
-                        });
-                    }
-                    btnTryWithoutRoot.setVisibility(View.VISIBLE);
-                    setCleanVisible(false);
-                }
-            });
-        }).start();
-    }
-
-    /** Shows btnSecondary as a working launch button if the target is actually installed and
-     *  has a launcher, otherwise shows it disabled with a clear "not installed" label instead
-     *  of silently doing nothing when tapped. */
-    private void setSecondaryAction(String workingText, String missingText, Intent launchIntent, View.OnClickListener onClick) {
-        btnSecondary.setVisibility(View.VISIBLE);
-        if (launchIntent != null) {
-            btnSecondary.setText(workingText);
-            btnSecondary.setEnabled(true);
-            btnSecondary.setBackgroundResource(R.drawable.card_outline_gray);
-            btnSecondary.setTextColor(0xFFFFFFFF);
-            btnSecondary.setOnClickListener(onClick);
-        } else {
-            btnSecondary.setText(missingText);
-            btnSecondary.setEnabled(false);
-            btnSecondary.setBackgroundResource(R.drawable.card_outline_disabled);
-            btnSecondary.setTextColor(0xFF565656);
-        }
-    }
-
-    /** DeRoot Now is hidden entirely unless a real deroot path is available: either this app
-     *  genuinely has root (states A and B) or a manager exists to attempt without it (state C). */
-    private void setCleanVisible(boolean visible) {
-        btnClean.setVisibility(visible ? View.VISIBLE : View.GONE);
-        btnClean.setEnabled(visible);
-    }
-
-    private void onDeRootNowClicked() {
-        if (running) return;
-        if (!isRooted) {
-            forcedNoRoot = true;
-            ensurePermissionThenClean();
-            return;
-        }
-        btnClean.setEnabled(false);
-        new Thread(() -> {
-            ArrayList<String> files = findLeftoverFiles();
-            if (files == null) {
-                mainHandler.post(() -> {
-                    Toast.makeText(this, "Root access was lost. Checking again.", Toast.LENGTH_LONG).show();
-                    checkRoot();
-                });
-                return;
-            }
-            ArrayList<String> found = new ArrayList<>(files);
-            found.addAll(findRootApps());
-            mainHandler.post(() -> {
-                btnClean.setEnabled(true);
-                if (isFinishing()) return;
-                new AlertDialog.Builder(this)
-                        .setTitle("Permanently remove these?")
-                        .setMessage(found.isEmpty()
-                                ? "No known root files or apps were found. Continue to check Downloads, then reboot to end temporary root."
-                                : String.join("\n", found) + "\n\nKnown root files in Downloads are removed too.")
-                        .setPositiveButton("Continue", (d, w) -> ensurePermissionThenClean())
-                        .setNegativeButton("Cancel", null)
-                        .show();
-            });
-        }).start();
-    }
-
-    /** Known leftover files that exist right now, or null if root was not available to look. */
-    private ArrayList<String> findLeftoverFiles() {
-        ArrayList<String> found = new ArrayList<>();
-        String out = runAsRootCaptureOutput("for f in " + String.join(" ", TMP_LEFTOVERS)
-                + "; do [ -e $f ] && echo $f; done; true");
+    /** Known files on this headset, or null if they couldn't be checked. Needs root. */
+    private List<Trace> findFiles() {
+        List<String> paths = knownPaths();
+        String out = shell.run("for f in " + String.join(" ", paths) + "; do [ -e $f ] && echo $f; done; true");
         if (out == null) return null;
-        for (String l : out.split("\n")) if (!l.trim().isEmpty()) found.add(l.trim());
+        List<Trace> found = new ArrayList<>();
+        for (String line : out.split("\n")) {
+            String path = line.trim();
+            if (paths.contains(path)) found.add(Trace.file(path));
+        }
         return found;
     }
 
-    /** Known root apps installed for any user (root), or for this user (no root). */
-    private ArrayList<String> findRootApps() {
-        ArrayList<String> found = new ArrayList<>();
-        ArrayList<Integer> users = isRooted ? listUserIds() : new ArrayList<>();
-        for (String pkg : KNOWN_ROOT_PKGS) {
-            boolean present = false;
-            for (int uid : users) present |= packageExistsForUser(pkg, uid);
-            if (!present) {
-                try {
-                    getPackageManager().getApplicationInfo(pkg, 0);
-                    present = true;
-                } catch (PackageManager.NameNotFoundException e) {
-                    // not installed
-                }
+    private List<Trace> findApps(boolean root) {
+        Set<String> installed = root ? listApps() : null;
+        List<Trace> found = new ArrayList<>();
+        for (String[] app : Leftovers.APPS) {
+            boolean visible = isInstalled(app[0]);
+            if (visible || installed != null && installed.contains("package:" + app[0])) {
+                found.add(Trace.app(app[0], app[1], visible));
             }
-            if (present) found.add(pkg);
         }
         return found;
     }
 
-    private void ensurePermissionThenClean() {
-        if (!isRooted && !forcedNoRoot) return;
-        boolean haveWrite = checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                == PackageManager.PERMISSION_GRANTED;
-        boolean haveRead = checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
-                == PackageManager.PERMISSION_GRANTED;
-        if (haveWrite && haveRead) {
-            runCleanup();
-        } else {
-            requestPermissions(new String[]{
-                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
-                    android.Manifest.permission.READ_EXTERNAL_STORAGE
-            }, REQ_STORAGE);
+    /** "package:name" for every app of every user, or null if that couldn't be read. */
+    private Set<String> listApps() {
+        String out = shell.run(LIST_APPS);
+        // The command ends in "true", so a failed listing shows up as no packages at all.
+        if (out == null || !out.contains("package:")) return null;
+        return new HashSet<>(Arrays.asList(out.split("\\s+")));
+    }
+
+    private boolean isInstalled(String app) {
+        try {
+            getPackageManager().getApplicationInfo(app, 0);
+            return true;
+        } catch (PackageManager.NameNotFoundException e) {
+            return false;
         }
     }
 
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQ_STORAGE) {
-            runCleanup();
+    private static List<String> knownPaths() {
+        List<String> paths = new ArrayList<>(Arrays.asList(Leftovers.FILES));
+        paths.addAll(Arrays.asList(Leftovers.DOWNLOADS));
+        return paths;
+    }
+
+    private List<Trace> ticked() {
+        List<Trace> chosen = new ArrayList<>();
+        for (Trace t : traces) if (t.ticked) chosen.add(t);
+        return chosen;
+    }
+
+    private void askThenClean() {
+        List<Trace> chosen = ticked();
+        if (stage != Stage.SCANNED || uninstalling || chosen.isEmpty()) return;
+        if (!rooted) {
+            // Android asks about each app itself.
+            uninstallQueue.clear();
+            for (Trace t : chosen) uninstallQueue.add(t.app);
+            uninstalling = true;
+            rescan.setEnabled(false);
+            uninstallNext();
+            return;
         }
+        int apps = 0;
+        for (Trace t : chosen) if (t.app != null) apps++;
+        int files = chosen.size() - apps;
+        String what = files == 0 ? count(apps, "app")
+                : apps == 0 ? count(files, "file")
+                : count(files, "file") + " and " + count(apps, "app");
+        open(new Popup(this, "Delete " + things(chosen.size()) + "?", what + ". You can't undo this.")
+                .left("Cancel", null)
+                .rightDeletes("Delete", () -> clean(chosen)));
     }
 
-    private void setStatus(String text) {
-        mainHandler.post(() -> statusLine.setText(text));
-    }
-
-    private void logLine(String s) {
-        mainHandler.post(() -> {
-            logBuf.append(s).append("\n");
-            log.setText(logBuf.toString().trim());
-        });
-    }
-
-    private void updateProgress(int pct) {
-        mainHandler.post(() -> progress.setProgress(pct));
-    }
-
-    private void sleep(long ms) {
-        try { Thread.sleep(ms); } catch (InterruptedException ignored) {}
-    }
-
-    private void runCleanup() {
-        if (running) return;
-        running = true;
-        hasRunOnce = true;
-        logBuf = new StringBuilder();
-        mainHandler.post(() -> {
-            setCleanVisible(false);
-            btnRecheck.setEnabled(false);
-            btnRemoveSelf.setVisibility(View.GONE);
-            progressGroup.setVisibility(View.VISIBLE);
-            toggleDetails.setVisibility(View.VISIBLE);
-            btnCopyLog.setVisibility(View.VISIBLE);
-            footer.setText("");
-            log.setText("");
-        });
-
+    private void clean(List<Trace> chosen) {
+        if (stage != Stage.SCANNED) return;
+        stage = Stage.CLEANING;
+        show();
+        List<Trace> all = traces;
         new Thread(() -> {
-            updateProgress(5);
-            setStatus("Starting...");
-            if (selectedHeadset != null || selectedTool != null) {
-                logLine("Target: " + (selectedHeadset != null ? selectedHeadset : "unknown headset")
-                        + " + " + (selectedTool != null ? selectedTool : "unknown tool"));
-            }
-            if (forcedNoRoot) {
-                logLine("Running without confirmed root access, at your request");
-            }
-            sleep(STEP_DELAY_MS);
-
-            // Step 1: /data/local/tmp leftovers
-            setStatus("Scanning exploit leftovers...");
-            updateProgress(15);
-            sleep(STEP_DELAY_MS);
-            if (forcedNoRoot) {
-                logLine("Skipped exploit-leftover cleanup, no root access");
-            } else {
-                // Some tools (Singularity) bind-mount files over system paths - deleting the
-                // source alone doesn't undo an active mount, so unmount those first.
-                tryRunAsRoot("umount -l /product/overlay; umount -l /system_ext/etc/bootanim/meta-horizonos.glb; true");
-                boolean suOk = tryRunAsRoot("rm -rf " + String.join(" ", TMP_LEFTOVERS));
-                sleep(400);
-                if (suOk) {
-                    ArrayList<String> left = findLeftoverFiles();
-                    logLine(left == null ? "Files deleted, but the result could not be checked" : left.isEmpty() ? "No known exploit leftovers remain"
-                            : "Could not remove: " + String.join(", ", left));
-                } else {
-                    logLine("Root access lost mid-run, exploit-leftover cleanup skipped");
+            for (Trace t : chosen) {
+                if (t.path == null) continue;
+                // Singularity mounts this folder over system paths, so let go of those first.
+                if (t.path.equals("/data/adb/sound_overlay")) {
+                    shell.run("umount -l /product/overlay; umount -l /system_ext/etc/bootanim/meta-horizonos.glb");
                 }
+                shell.run("rm -rf " + t.path);
             }
-            updateProgress(40);
-            setStatus("Exploit leftovers handled");
-            sleep(STEP_DELAY_MS);
-
-            // Step 2: root manager apps, silently uninstalled via su
-            setStatus("Scanning installed packages...");
-            updateProgress(50);
-            sleep(STEP_DELAY_MS);
-
-            if (forcedNoRoot) {
-                logLine("Skipped root-manager app removal, no root access");
-            } else {
-                ArrayList<Integer> userIds = listUserIds();
-                ArrayList<String> removed = new ArrayList<>();
-                for (String pkg : KNOWN_ROOT_PKGS) {
-                    boolean foundAny = false;
-                    for (int uid : userIds) {
-                        if (packageExistsForUser(pkg, uid)) {
-                            foundAny = true;
-                            setStatus("Removing " + pkg + "...");
-                            tryRunAsRoot("pm uninstall --user " + uid + " " + pkg);
-                            sleep(350);
-                        }
-                    }
-                    if (foundAny) removed.add(pkg);
-                }
-                sleep(300);
-                if (!removed.isEmpty()) {
-                    ArrayList<String> still = findRootApps();
-                    removed.removeAll(still);
-                    if (!removed.isEmpty()) logLine("Root apps removed: " + String.join(", ", removed));
-                    if (!still.isEmpty()) logLine("Could not remove: " + String.join(", ", still));
-                } else {
-                    logLine("No root-manager apps found installed");
-                }
-            }
-            updateProgress(75);
-            setStatus("Root-manager apps handled");
-            sleep(STEP_DELAY_MS);
-
-            // Step 3: Downloads folder leftovers
-            setStatus("Scanning Downloads folder...");
-            updateProgress(85);
-            sleep(STEP_DELAY_MS);
-            boolean haveWrite = checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    == PackageManager.PERMISSION_GRANTED;
-            if (!haveWrite) {
-                logLine("Storage permission not granted, Downloads cleanup skipped");
-            } else {
-                File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-                String[] knownNames = { "tiramisu.apk", "gilla_content_hook_embedded.js", "gilla_content_hook_embedded.txt" };
-                ArrayList<String> deleted = new ArrayList<>();
-                for (String name : knownNames) {
-                    File f = new File(downloads, name);
-                    if (f.exists() && f.delete()) deleted.add(name);
-                }
-                sleep(300);
-                if (!deleted.isEmpty()) {
-                    logLine("Downloads cleaned: " + String.join(", ", deleted));
-                } else {
-                    logLine("Downloads folder was already clean");
-                }
-            }
-            updateProgress(100);
-            setStatus("Done");
-            sleep(300);
-
-            final boolean ranWithoutRoot = forcedNoRoot;
-            mainHandler.post(() -> {
-                footer.setText("Check the details above, then reboot and reopen this app to confirm root is gone.");
-                btnRecheck.setEnabled(true);
-                btnRemoveSelf.setVisibility(View.VISIBLE);
-                running = false;
-                forcedNoRoot = false;
-                showCleanupCompleteState(ranWithoutRoot);
+            // Files are checked now, because removing the root manager can end root access.
+            for (Trace t : all) t.result = Trace.Result.KEPT;
+            for (Trace t : chosen) if (t.path != null) t.result = checkFile(t.path);
+            for (Trace t : chosen) if (t.app != null) shell.run("pm uninstall " + t.app);
+            checkApps(chosen);
+            onScreen(() -> {
+                for (Trace t : all) note(t.result.label + ": " + t.detail);
+                stage = Stage.CLEANED;
+                show();
             });
         }).start();
     }
 
-    /** Shown right after a cleanup run finishes, instead of silently re-running the full
-     *  diagnostic checkRoot() scan - which would otherwise report things we just removed
-     *  on purpose (like the manager app) as if something had gone wrong. */
-    private void showCleanupCompleteState(boolean ranWithoutRoot) {
-        isRooted = false;
-        if (ranWithoutRoot) {
-            rootStatus.setText("Done, but this ran without root, so it's possible it didn't fully work.\nRunning this with root is the most reliable way to fully deroot.");
-            rootStatus.setTextColor(0xFFE5A542);
-        } else {
-            rootStatus.setText("Cleanup finished. Reboot to end temporary root.");
-            rootStatus.setTextColor(0xFF66BB6A);
-        }
-        setCleanVisible(false);
-        setupGroup.setVisibility(View.VISIBLE);
-        btnTryWithoutRoot.setVisibility(View.GONE);
-        btnSecondary.setVisibility(View.GONE);
-        if (ranWithoutRoot) {
-            // Android shows its own uninstall confirmation for each app.
-            for (String pkg : findRootApps()) requestUninstall(pkg);
-        } else {
-            btnSecondary.setText("Reboot headset now");
-            btnSecondary.setEnabled(true);
-            btnSecondary.setBackgroundResource(R.drawable.card_outline_gray);
-            btnSecondary.setTextColor(0xFFFFFFFF);
-            btnSecondary.setVisibility(View.VISIBLE);
-            btnSecondary.setOnClickListener(v -> new Thread(() -> {
-                if (!tryRunAsRoot("svc power reboot || reboot")) mainHandler.post(() -> Toast.makeText(this,
-                        "Couldn't reboot. Hold the power button and choose Restart.", Toast.LENGTH_LONG).show());
-            }).start());
-        }
+    private Trace.Result checkFile(String path) {
+        String out = shell.run("[ -e " + path + " ] && echo there || echo gone");
+        if (out == null) return Trace.Result.NOT_CHECKED;
+        if (out.contains("there")) return Trace.Result.STILL_THERE;
+        return out.contains("gone") ? Trace.Result.REMOVED : Trace.Result.NOT_CHECKED;
     }
 
-    private void requestUninstall(String pkg) {
-        startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg)));
-    }
-
-    private ArrayList<Integer> listUserIds() {
-        ArrayList<Integer> ids = new ArrayList<>();
-        String out = runAsRootCaptureOutput("pm list users");
-        if (out != null) {
-            Matcher m = Pattern.compile("UserInfo\\{(\\d+):").matcher(out);
-            while (m.find()) {
-                ids.add(Integer.parseInt(m.group(1)));
+    private void checkApps(List<Trace> chosen) {
+        // Apps that only another user has can't be looked up without root.
+        boolean hidden = false;
+        for (Trace t : chosen) if (t.app != null && !t.visible) hidden = true;
+        Set<String> installed = hidden ? listApps() : null;
+        for (Trace t : chosen) {
+            if (t.app == null) continue;
+            if (isInstalled(t.app) || installed != null && installed.contains("package:" + t.app)) {
+                t.result = Trace.Result.STILL_THERE;
+            } else {
+                t.result = t.visible || installed != null ? Trace.Result.REMOVED : Trace.Result.NOT_CHECKED;
             }
         }
-        if (ids.isEmpty()) ids.add(0);
-        return ids;
     }
 
-    private boolean packageExistsForUser(String pkg, int userId) {
-        String out = runAsRootCaptureOutput("pm list packages --user " + userId + " " + pkg);
-        return out != null && java.util.Arrays.asList(out.split("\\s+")).contains("package:" + pkg);
+    private void uninstallNext() {
+        if (uninstallQueue.isEmpty()) {
+            uninstalling = false;
+            scan();
+            return;
+        }
+        Intent ask = new Intent(Intent.ACTION_UNINSTALL_PACKAGE, Uri.parse("package:" + uninstallQueue.remove(0)));
+        startActivityForResult(ask.putExtra(Intent.EXTRA_RETURN_RESULT, true), UNINSTALL);
     }
 
-    /** Deletes any downloaded DeRootify APK from Downloads before self-uninstalling, since the
-     *  installed filename varies by version/source (DeRootify.apk, DeRootify-v1.0.2.apk, etc). */
-    private void deleteDownloadedApk() {
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request == UNINSTALL && uninstalling) uninstallNext();
+    }
+
+    private void reboot() {
+        new Thread(() -> {
+            if (shell.run("svc power reboot || reboot") == null) {
+                onScreen(() -> toast("Reboot didn't work, hold the power button instead"));
+            }
+        }).start();
+    }
+
+    /** Runs on the main thread, unless the activity is already gone. */
+    private void onScreen(Runnable update) {
+        runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) update.run();
+        });
+    }
+
+    // ---- Screen ----
+
+    private void buildScreen() {
+        setContentView(R.layout.main);
+        headline = findViewById(R.id.headline);
+        body = findViewById(R.id.body);
+        strands = findViewById(R.id.strands);
+        heads = findViewById(R.id.heads);
+        headBox = findViewById(R.id.head_box);
+        headName = findViewById(R.id.head_name);
+        headSecond = findViewById(R.id.head_second);
+        list = findViewById(R.id.list);
+        mainButton = findViewById(R.id.main_button);
+        rescan = findViewById(R.id.rescan);
+        rescan.setOnClickListener(v -> {
+            if (!busy()) scan();
+        });
+        findViewById(R.id.copy_log).setOnClickListener(v -> copyReport());
+        findViewById(R.id.about).setOnClickListener(v -> about());
+    }
+
+    private boolean busy() {
+        return stage == Stage.SCANNING || stage == Stage.CLEANING || uninstalling;
+    }
+
+    private void show() {
+        list.removeAllViews();
+        heads.setVisibility(View.GONE);
+        mainButton.setVisibility(View.GONE);
+        rescan.setEnabled(!busy());
+        if (stage == Stage.SCANNING) strands.start(getColor(R.color.white));
+        else if (stage == Stage.CLEANING) strands.start(getColor(R.color.semolina));
+        else strands.stop();
+
+        switch (stage) {
+            case SCANNING:
+                say("Scanning", "Looking for root, leftover files and root apps.");
+                break;
+            case SCANNED:
+                if (traces.isEmpty()) showNothingFound();
+                else showFound();
+                break;
+            case CLEANING:
+                say("Deleting " + things(ticked().size()), "Keep the app open until this finishes.");
+                showTraces(true);
+                break;
+            case CLEANED:
+                showResults();
+                break;
+        }
+    }
+
+    private void say(String head, String text) {
+        headline.setText(head);
+        body.setText(text);
+    }
+
+    private void showFound() {
+        if (!rooted) {
+            say("Root apps found, but no root access", "You can uninstall these apps. To find leftover files too, "
+                    + "allow Spaghetti Unroot in your root manager, then rescan.");
+        } else {
+            say("Root is on, " + things(traces.size()) + " found", "Uncheck anything you want to keep."
+                    + (fileScanFailed ? " Files couldn't be checked, rescan to try again." : ""));
+        }
+        showTraces(false);
+        mainButton.setBackgroundResource(R.drawable.main_yellow);
+        mainButton.setOnClickListener(v -> askThenClean());
+        mainButton.setVisibility(View.VISIBLE);
+        updateCount();
+    }
+
+    private void updateCount() {
+        int chosen = ticked().size();
+        mainButton.setEnabled(chosen > 0);
+        mainButton.setText(chosen == 0 ? "Nothing checked" : (rooted ? "Delete " : "Uninstall ") + chosen);
+    }
+
+    private void showTraces(boolean locked) {
+        heads("Name", "Where", true);
+        for (Trace t : traces) {
+            View row = addRow(t.name, t.where);
+            row.setActivated(t.ticked);
+            row.setAccessibilityDelegate(new CheckBoxRole());
+            if (locked) continue;
+            row.setBackgroundResource(R.drawable.pointer_fill);
+            row.setForeground(getDrawable(R.drawable.focus_light));
+            row.setFocusable(true);
+            row.setOnClickListener(v -> {
+                t.ticked = !t.ticked;
+                v.setActivated(t.ticked);
+                v.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+                updateCount();
+            });
+        }
+    }
+
+    /** Lists what was looked for, so an empty result still says something. */
+    private void showNothingFound() {
+        if (!rooted) {
+            say("No root found", "Leftover files can only be checked while root is on.");
+        } else if (fileScanFailed) {
+            say("Root is on, but the scan failed", "Rescan to try again.");
+        } else {
+            say("Root is on, nothing found", "None of the known leftovers are here. Reboot to turn root off.");
+        }
+        heads("Checked", "Result", false);
+        Map<String, Integer> folders = new LinkedHashMap<>();
+        for (String path : knownPaths()) {
+            folders.merge(path.substring(0, path.lastIndexOf('/')), 1, Integer::sum);
+        }
+        for (Map.Entry<String, Integer> folder : folders.entrySet()) {
+            String result = !rooted ? "Needs root" : fileScanFailed ? "Couldn't check"
+                    : noneOf(folder.getValue(), "known name");
+            useWords(addRow(folder.getKey(), result), false);
+        }
+        View apps = addRow("Installed apps", noneOf(Leftovers.APPS.length, "known root app"));
+        ((TextView) apps.findViewById(R.id.name)).setTypeface(Typeface.SANS_SERIF);
+        useWords(apps, false);
+        if (rooted) showReboot();
+    }
+
+    private void showResults() {
+        int left = 0;
+        boolean rootLost = false;
+        heads("Name", "Result", false);
+        for (Trace t : traces) {
+            boolean removed = t.result == Trace.Result.REMOVED;
+            boolean failed = !removed && t.result != Trace.Result.KEPT;
+            if (!removed) left++;
+            if (t.path != null && t.result == Trace.Result.NOT_CHECKED) rootLost = true;
+            View row = addRow(t.name, t.result.label);
+            useWords(row, failed);
+            if (removed) ((TextView) row.findViewById(R.id.name)).setTextColor(getColor(R.color.soft));
+            if (failed) ((TextView) row.findViewById(R.id.second)).setTextColor(getColor(R.color.white));
+        }
+        say(left == 0 ? "Done, everything on the list is gone" : "Done, " + things(left) + " left",
+                rootLost ? "Root stopped working, so some files couldn't be checked. Reboot to turn root off."
+                        : left == 0 ? "Reboot to turn root off."
+                        : "Reboot to turn root off. Rescan first if you want to try again.");
+        showReboot();
+    }
+
+    private void showReboot() {
+        mainButton.setText("Reboot");
+        mainButton.setEnabled(true);
+        mainButton.setBackgroundResource(R.drawable.main_pale);
+        mainButton.setOnClickListener(v -> reboot());
+        mainButton.setVisibility(View.VISIBLE);
+    }
+
+    private void heads(String first, String second, boolean boxes) {
+        headName.setText(first);
+        headSecond.setText(second);
+        headBox.setVisibility(boxes ? View.INVISIBLE : View.GONE);
+        heads.setVisibility(getResources().getBoolean(R.bool.wide) ? View.VISIBLE : View.GONE);
+    }
+
+    /** Adds a row and the line under it. */
+    private View addRow(String name, String second) {
+        View row = getLayoutInflater().inflate(R.layout.row, list, false);
+        ((TextView) row.findViewById(R.id.name)).setText(name);
+        ((TextView) row.findViewById(R.id.second)).setText(second);
+        list.addView(row);
+        View line = new View(this);
+        line.setBackgroundColor(getColor(R.color.hair));
+        int height = Math.max(1, Math.round(getResources().getDisplayMetrics().density));
+        list.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
+        return row;
+    }
+
+    /** For rows without a checkbox, whose second column is words instead of a path. */
+    private void useWords(View row, boolean bold) {
+        row.findViewById(R.id.box).setVisibility(View.GONE);
+        TextView second = row.findViewById(R.id.second);
+        second.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.SANS_SERIF);
+        // The line height is stored as extra spacing for the old font, so set it again.
+        if (Build.VERSION.SDK_INT >= 28) {
+            second.setLineHeight(getResources().getDimensionPixelSize(R.dimen.second_line));
+        }
+    }
+
+    /** Makes a row read as a checkbox to screen readers. */
+    private static final class CheckBoxRole extends View.AccessibilityDelegate {
+        @Override
+        public void onInitializeAccessibilityNodeInfo(View row, AccessibilityNodeInfo info) {
+            super.onInitializeAccessibilityNodeInfo(row, info);
+            info.setClassName(CheckBox.class.getName());
+            info.setCheckable(true);
+            info.setChecked(row.isActivated());
+        }
+
+        @Override
+        public void onInitializeAccessibilityEvent(View row, AccessibilityEvent event) {
+            super.onInitializeAccessibilityEvent(row, event);
+            event.setClassName(CheckBox.class.getName());
+            event.setChecked(row.isActivated());
+        }
+    }
+
+    // ---- Dialogs and log ----
+
+    /** One dialog at a time, so a double tap can't stack two. */
+    private void open(Popup next) {
+        if (popup != null && popup.isShowing()) return;
+        popup = next;
+        popup.show();
+    }
+
+    private void about() {
+        open(new Popup(this, NAME, "github.com/glazerafk/spaghetti-unrooter\n\n"
+                + "Based on DeRootify by RandomShitTest.\ngithub.com/RandomShitTest/DeRootify\n\n"
+                + "Free, not for sale.")
+                .left("Open DeRootify", this::openOriginal)
+                .rightCloses("Close"));
+    }
+
+    private void openOriginal() {
         try {
-            if (checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                    != PackageManager.PERMISSION_GRANTED) {
-                return;
-            }
-            File downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
-            File[] files = downloads.listFiles();
-            if (files == null) return;
-            for (File f : files) {
-                String name = f.getName().toLowerCase();
-                if (name.endsWith(".apk") && (name.contains("spaghetti-unroot") || name.contains("spaghettiunroot"))) {
-                    f.delete();
-                }
-            }
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(ORIGINAL)));
         } catch (Exception e) {
-            // Best effort - the app uninstalls itself regardless of this outcome.
+            toast("No browser found");
         }
     }
 
-    private boolean tryRunAsRoot(String cmd) {
-        for (String suPath : SU_PATHS) {
-            try {
-                Process p = Runtime.getRuntime().exec(new String[]{suPath, "-c", cmd});
-                int code = p.waitFor();
-                if (code == 0) return true;
-            } catch (Exception e) {
-                // this su path didn't resolve - try the next one
-            }
-        }
-        return false;
+    private void note(String line) { report.append(line).append('\n'); }
+
+    private void copyReport() {
+        String text = NAME + " on " + Build.MODEL + " (" + Build.DEVICE + "), Android "
+                + Build.VERSION.RELEASE + "\n" + report;
+        ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Report", text));
+        toast("Log copied");
     }
 
-    private String runAsRootCaptureOutput(String cmd) {
-        for (String suPath : SU_PATHS) {
-            try {
-                Process p = Runtime.getRuntime().exec(new String[]{suPath, "-c", cmd});
-                BufferedReader out = new BufferedReader(new InputStreamReader(p.getInputStream()));
-                StringBuilder sb = new StringBuilder();
-                String l;
-                while ((l = out.readLine()) != null) sb.append(l).append("\n");
-                int code = p.waitFor();
-                if (code == 0) return sb.toString();
-            } catch (Exception e) {
-                // this su path didn't resolve - try the next one
-            }
-        }
-        return null;
-    }
+    // ---- Small helpers ----
+
+    private static String count(int n, String what) { return n + " " + what + (n == 1 ? "" : "s"); }
+    private static String things(int n) { return count(n, "thing"); }
+    private static String noneOf(int n, String what) { return count(n, what) + (n == 1 ? ", not found" : ", none found"); }
+    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); }
 }
